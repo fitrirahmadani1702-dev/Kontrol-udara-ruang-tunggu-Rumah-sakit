@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AirShield Public — Kontrol Non-PID (Ruang Tunggu RS)</title>
+  <style>
+    :root {
+      --bg: #070d17;
+      --panel: #0f1826;
+      --panel-2: #0a121d;
+      --border: #1e2d42;
+      --text: #e2e8f0;
+      --muted: #8fa3bc;
+      --blue: #0ea5e9;
+      --cyan: #38bdf8;
+      --yellow: #facc15;
+      --green: #22c55e;
+      --red: #fb7185;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); min-height: 100vh; padding: 14px; }
+    .app { max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+
+    .top-grid {
+      display: grid;
+      grid-template-columns: 340px 1fr;
+      gap: 12px;
+      align-items: stretch;
+    }
+    @media (max-width: 960px) { .top-grid { grid-template-columns: 1fr; } }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .card-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.92rem;
+      font-weight: 600;
+    }
+    .card-hint { font-size: 0.76rem; color: var(--muted); font-weight: 400; }
+
+    .legend { display: flex; gap: 14px; font-size: 0.76rem; color: var(--muted); align-items: center; }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 9px; height: 3px; border-radius: 2px; display: inline-block; }
+
+    .right-stack { display: flex; flex-direction: column; gap: 12px; }
+
+    canvas {
+      width: 100%;
+      display: block;
+      background: var(--panel-2);
+      border: 1px solid #162233;
+      border-radius: 8px;
+    }
+    #chamberCanvas { height: 420px; cursor: ns-resize; }
+    #pvCanvas { height: 185px; }
+    #ctrlCanvas { height: 175px; }
+
+    .control-panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .sliders-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 14px;
+    }
+    @media (max-width: 960px) { .sliders-row { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 520px) { .sliders-row { grid-template-columns: 1fr; } }
+
+    .slider-box { display: flex; flex-direction: column; gap: 6px; }
+    .slider-top { display: flex; justify-content: space-between; font-size: 0.82rem; color: var(--muted); }
+    .slider-val { color: var(--cyan); font-weight: 700; font-variant-numeric: tabular-nums; }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: #1d2d44;
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: var(--cyan);
+      border: 2px solid var(--bg);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+    }
+
+    .presets-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--muted);
+    }
+    button {
+      background: #182538;
+      color: var(--text);
+      border: 1px solid #2a3e5a;
+      border-radius: 7px;
+      padding: 8px 14px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+    button:hover { background: #22354f; }
+    button.active {
+      background: var(--blue);
+      border-color: var(--cyan);
+      color: #06111d;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="top-grid">
+      <div class="card">
+        <div class="card-head">
+          <span>Ruang Tunggu RS (Indeks Udara)</span>
+          <span class="card-hint">Geser garis kuning (SP)</span>
+        </div>
+        <canvas id="chamberCanvas" width="320" height="420"></canvas>
+      </div>
+
+      <div class="right-stack">
+        <div class="card">
+          <div class="card-head">
+            <span>Respons Kualitas Udara (PV vs SP)</span>
+            <div class="legend">
+              <span><i class="dot" style="background:var(--cyan)"></i>PV (Aktual)</span>
+              <span><i class="dot" style="background:var(--yellow)"></i>SP (Target)</span>
+            </div>
+          </div>
+          <canvas id="pvCanvas" width="880" height="185"></canvas>
+        </div>
+
+        <div class="card">
+          <div class="card-head">
+            <span>Sinyal Ventilasi &amp; Beban Pasien</span>
+            <div class="legend">
+              <span><i class="dot" style="background:var(--green)"></i>Ventilasi u(t)</span>
+              <span><i class="dot" style="background:var(--red)"></i>Beban Pasien</span>
+            </div>
+          </div>
+          <canvas id="ctrlCanvas" width="880" height="175"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <div class="control-panel">
+      <div class="sliders-row">
+        <div class="slider-box">
+          <div class="slider-top">
+            <span>Target / Batas (SP)</span>
+            <span id="spVal" class="slider-val">55%</span>
+          </div>
+          <input id="spSlider" type="range" min="15" max="90" step="1" value="55" />
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-top">
+            <span>Zona Aman (Hysteresis)</span>
+            <span id="bandVal" class="slider-val">±6%</span>
+          </div>
+          <input id="bandSlider" type="range" min="2" max="15" step="1" value="6" />
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-top">
+            <span>Beban Pasien</span>
+            <span id="loadVal" class="slider-val">25%</span>
+          </div>
+          <input id="loadSlider" type="range" min="0" max="100" step="1" value="25" />
+        </div>
+
+        <div class="slider-box">
+          <div class="slider-top">
+            <span>Output Manual</span>
+            <span id="manualVal" class="slider-val">50%</span>
+          </div>
+          <input id="manualSlider" type="range" min="0" max="100" step="5" value="50" />
+        </div>
+      </div>
+
+      <div class="presets-row">
+        <span>Mode / Skenario:</span>
+        <button id="modeHyst" class="active" onclick="setMode('HYST')">On/Off Hysteresis</button>
+        <button id="modeStep" onclick="setMode('STEP')">Bertingkat (4 Level)</button>
+        <button id="modeManual" onclick="setMode('MANUAL')">Manual</button>
+        <button onclick="triggerRush()">Lonjakan Poli</button>
+        <button onclick="triggerQuiet()">Jam Sepi</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const chamberCanvas = document.getElementById('chamberCanvas');
+    const pvCanvas = document.getElementById('pvCanvas');
+    const ctrlCanvas = document.getElementById('ctrlCanvas');
+
+    const spSlider = document.getElementById('spSlider');
+    const bandSlider = document.getElementById('bandSlider');
+    const loadSlider = document.getElementById('loadSlider');
+    const manualSlider = document.getElementById('manualSlider');
+
+    let sp = 55;
+    let band = 6;
+    let load = 25;
+    let manualOut = 50;
+    let mode = 'HYST'; // HYST | STEP | MANUAL
+
+    let pv = 55;
+    let u = 25;
+    let relayOn = false;
+    let phase = 0;
+    let draggingSP = false;
+
+    const N = 160;
+    const pvHist = Array(N).fill(sp);
+    const spHist = Array(N).fill(sp);
+    const uHist = Array(N).fill(u);
+    const loadHist = Array(N).fill(load);
+
+    function syncLabels() {
+      document.getElementById('spVal').textContent = `${Math.round(sp)}%`;
+      document.getElementById('bandVal').textContent = `±${band}%`;
+      document.getElementById('loadVal').textContent = `${Math.round(load)}%`;
+      document.getElementById('manualVal').textContent = `${Math.round(manualOut)}%`;
+    }
+
+    function setMode(newMode) {
+      mode = newMode;
+      document.getElementById('modeHyst').classList.toggle('active', mode === 'HYST');
+      document.getElementById('modeStep').classList.toggle('active', mode === 'STEP');
+      document.getElementById('modeManual').classList.toggle('active', mode === 'MANUAL');
+    }
+
+    function triggerRush() {
+      load = 82;
+      loadSlider.value = load;
+      syncLabels();
+    }
+
+    function triggerQuiet() {
+      load = 12;
+      loadSlider.value = load;
+      syncLabels();
+    }
+
+    [spSlider, bandSlider, loadSlider, manualSlider].forEach(el => {
+      el.addEventListener('input', () => {
+        sp = parseFloat(spSlider.value);
+        band = parseFloat(bandSlider.value);
+        load = parseFloat(loadSlider.value);
+        manualOut = parseFloat(manualSlider.value);
+        syncLabels();
+      });
+    });
+
+    function getChamberBox() {
+      return { x: 66, y: 36, w: 196, h: 356 };
+    }
+
+    chamberCanvas.addEventListener('mousedown', e => {
+      const rect = chamberCanvas.getBoundingClientRect();
+      const y = (e.clientY - rect.top) * (chamberCanvas.height / rect.height);
+      const box = getChamberBox();
+      const spY = box.y + box.h - (sp / 100) * box.h;
+      if (Math.abs(y - spY) <= 18) draggingSP = true;
+    });
+    window.addEventListener('mouseup', () => { draggingSP = false; });
+    window.addEventListener('mousemove', e => {
+      if (!draggingSP) return;
+      const rect = chamberCanvas.getBoundingClientRect();
+      const y = (e.clientY - rect.top) * (chamberCanvas.height / rect.height);
+      const box = getChamberBox();
+      sp = Math.round(Math.max(10, Math.min(95, ((box.y + box.h - y) / box.h) * 100)));
+      spSlider.value = sp;
+      syncLabels();
+    });
+
+    function drawChamber() {
+      const ctx = chamberCanvas.getContext('2d');
+      const w = chamberCanvas.width, h = chamberCanvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const box = getChamberBox();
+
+      ctx.fillStyle = '#7e93ad';
+      ctx.font = '12px sans-serif';
+      ctx.textAlign = 'right';
+      [100, 80, 60, 40, 20, 0].forEach(val => {
+        const y = box.y + box.h - (val / 100) * box.h;
+        ctx.fillText(`${val}%`, box.x - 10, y + 4);
+      });
+
+      const ductW = 12 + (u / 100) * 18;
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fillRect(box.x + box.w * 0.35 - ductW / 2, 0, ductW, box.y + (box.h - (pv / 100) * box.h));
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(box.x + box.w * 0.35 - 12, 6, 24, 24);
+
+      ctx.fillStyle = '#3b5998';
+      ctx.fillRect(box.x + box.w, box.y + box.h - 32, 54, 14);
+
+      const levelY = box.y + box.h - (pv / 100) * box.h;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(box.x, box.y, box.w, box.h);
+      ctx.clip();
+
+      ctx.beginPath();
+      ctx.moveTo(box.x, box.y + box.h);
+      for (let x = box.x; x <= box.x + box.w; x += 4) {
+        const wave = Math.sin((x - box.x) * 0.055 + phase) * 3.5;
+        ctx.lineTo(x, levelY + wave);
+      }
+      ctx.lineTo(box.x + box.w, box.y + box.h);
+      ctx.closePath();
+      ctx.fillStyle = '#0b85c2';
+      ctx.fill();
+      ctx.restore();
+
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(box.x, box.y, box.w, box.h);
+
+      const spY = box.y + box.h - (sp / 100) * box.h;
+      ctx.save();
+      ctx.strokeStyle = '#facc15';
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(box.x, spY);
+      ctx.lineTo(box.x + box.w, spY);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = '#facc15';
+      ctx.font = 'bold 13px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`SP ${Math.round(sp)}%`, box.x + box.w + 8, spY + 4);
+    }
+
+    function drawSeriesCanvas(canvas, seriesA, colorA, seriesB, colorB, dashedB) {
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      ctx.clearRect(0, 0, w, h);
+
+      const padL = 44, padR = 14, padT = 14, padB = 22;
+      const cw = w - padL - padR, ch = h - padT - padB;
+
+      ctx.font = '11px sans-serif';
+      ctx.textAlign = 'right';
+      [100, 75, 50, 25, 0].forEach(val => {
+        const y = padT + ch - (val / 100) * ch;
+        ctx.strokeStyle = '#182638';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(padL, y);
+        ctx.lineTo(w - padR, y);
+        ctx.stroke();
+
+        ctx.fillStyle = '#7e93ad';
+        ctx.fillText(`${val}%`, padL - 8, y + 4);
+      });
+
+      const plotLine = (data, color, dashed) => {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 2;
+        if (dashed) ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        data.forEach((v, i) => {
+          const x = padL + (i / (data.length - 1)) * cw;
+          const y = padT + ch - (Math.max(0, Math.min(100, v)) / 100) * ch;
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        });
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      if (seriesB) plotLine(seriesB, colorB, dashedB);
+      plotLine(seriesA, colorA, false);
+    }
+
+    function stepControl() {
+      const dt = 0.08;
+      const lowLimit = sp - band;
+      const highLimit = sp + band;
+
+      if (mode === 'HYST') {
+        if (pv < lowLimit) relayOn = true;
+        else if (pv > highLimit) relayOn = false;
+        const targetU = relayOn ? Math.min(100, 45 + load * 0.65) : Math.max(5, load * 0.25);
+        u += (targetU - u) * 0.35;
+      } else if (mode === 'STEP') {
+        const diff = sp - pv;
+        let stepU = 20;
+        if (diff > 20) stepU = 100;
+        else if (diff > 8) stepU = 75;
+        else if (diff > -8) stepU = 45;
+        else stepU = 15;
+        u += (stepU - u) * 0.3;
+      } else {
+        u += (manualOut - u) * 0.35;
+      }
+
+      const deltaPV = (u * 0.34 - load * 0.33) * dt;
+      pv = Math.max(0, Math.min(100, pv + deltaPV));
+      phase += 0.22;
+
+      pvHist.push(pv); pvHist.shift();
+      spHist.push(sp); spHist.shift();
+      uHist.push(u); uHist.shift();
+      loadHist.push(load); loadHist.shift();
+
+      drawChamber();
+      drawSeriesCanvas(pvCanvas, pvHist, '#38bdf8', spHist, '#facc15', true);
+      drawSeriesCanvas(ctrlCanvas, uHist, '#22c55e', loadHist, '#fb7185', false);
+    }
+
+    syncLabels();
+    setInterval(stepControl, 80);
+  </script>
+</body>
+</html>
